@@ -20,6 +20,8 @@ export interface PlatformResult {
   action?: string;
   postUrl?: string | null;
   retryAfterSeconds?: number;
+  /** Status reads only: the publish request that created this row (null/absent on old rows or an old n8n version). */
+  requestId?: string | null;
 }
 
 export interface PublishResponse {
@@ -32,6 +34,8 @@ export interface PublishResponse {
   retryable?: boolean;
   action?: string;
   results?: Partial<Record<SocialPlatform, PlatformResult>>;
+  /** Status reads only: every saved row, newest first (`results` keeps just the newest per platform). */
+  rows?: { platform: SocialPlatform; result: PlatformResult }[];
 }
 
 export interface PublishInput {
@@ -83,7 +87,7 @@ export async function publishToSocial(input: PublishInput): Promise<PublishRespo
     const json = await readJson(res);
     if (!json) return { ...UNKNOWN_OUTCOME, requestId };
     // 202 = accepted, still publishing: the outcome isn't known yet whatever the body says.
-    return res.status === 202 ? { ...json, processing: true } : json;
+    return res.status === 202 ? { ...json, requestId, processing: true } : { ...json, requestId };
   } catch {
     // The connection dropped mid-request (a proxy timeout, a flaky network): the workflow may still have posted.
     return { ...UNKNOWN_OUTCOME, requestId };
@@ -95,25 +99,28 @@ export async function fetchSocialStatus(vehicleId: string): Promise<PublishRespo
   try {
     const res = await fetch(`/api/social/status?vehicleId=${encodeURIComponent(vehicleId)}`, { cache: "no-store" });
     const json = (await res.json().catch(() => null)) as
-      | { ok: boolean; posts?: { platform: SocialPlatform; status: string; postUrl: string | null; errorCode: string | null; message: string | null }[]; code?: string; message?: string; retryable?: boolean; action?: string }
+      | { ok: boolean; posts?: { platform: SocialPlatform; status: string; postUrl: string | null; errorCode: string | null; message: string | null; requestId?: string | null }[]; code?: string; message?: string; retryable?: boolean; action?: string }
       | null;
     if (!json) return NETWORK_DOWN;
     if (!json.ok) return json;
     const results: PublishResponse["results"] = {};
+    const rows: NonNullable<PublishResponse["rows"]> = [];
     // Rows arrive newest first, so the first one seen per platform is the current state.
     for (const p of json.posts ?? []) {
-      if (results[p.platform]) continue;
       const status: PlatformStatus = p.status === "success" ? "success" : p.status === "pending" ? "processing" : "failed";
-      results[p.platform] = {
+      const result: PlatformResult = {
         status,
+        requestId: p.requestId ?? null,
         postUrl: p.postUrl,
         code: p.errorCode ?? undefined,
         message: status === "processing" ? "Still publishing. Check again in a minute." : (p.message ?? undefined),
         action: status === "processing" ? "check_status" : undefined,
         retryable: status === "failed" ? true : undefined,
       };
+      rows.push({ platform: p.platform, result });
+      if (!results[p.platform]) results[p.platform] = result;
     }
-    return { ok: true, results };
+    return { ok: true, results, rows };
   } catch {
     return NETWORK_DOWN;
   }

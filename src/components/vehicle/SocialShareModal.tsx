@@ -81,6 +81,26 @@ const BOTH: SocialPlatform[] = ["instagram", "facebook"];
 const isPosted = (r?: PlatformResult) => !!r && (r.status === "success" || r.status === "already_posted" || !!r.postUrl);
 const isPending = (r?: PlatformResult) => !!r && !isPosted(r) && r.status === "processing";
 
+/** Platforms whose publish outcome is unknown, with the requestId that publish was sent under. */
+type Uncertain = Partial<Record<SocialPlatform, string>>;
+
+/**
+ * Which saved row answers each unconfirmed publish: the one with the requestId we sent, for that platform -
+ * older rows for the platform are ignored whatever their status. If the platform's rows carry no requestId at
+ * all (an older n8n version) the newest row stands in, as before.
+ */
+function answerUncertain(uncertain: Uncertain, rows: NonNullable<PublishResponse["rows"]>): Results {
+  const answered: Results = {};
+  for (const p of BOTH) {
+    const sent = uncertain[p];
+    if (!sent) continue;
+    const mine = rows.filter((r) => r.platform === p);
+    const hit = mine.some((r) => r.result.requestId) ? mine.find((r) => r.result.requestId === sent) : mine[0];
+    if (hit) answered[p] = hit.result;
+  }
+  return answered;
+}
+
 /** Fold a status read into what is shown; old failures are skipped unless `keepFailed` (or something was already shown there). */
 function mergeStatus(prev: Results, incoming: Results, keepFailed: boolean): Results {
   const next = { ...prev };
@@ -286,7 +306,7 @@ export function SocialShareModal({ vehicle: v, onClose }: { vehicle: Vehicle; on
   /** The whole request was refused (no per-platform answer to show). */
   const [error, setError] = useState<PublishResponse | null>(null);
   /** Platforms we sent a post for but never got an answer: blocked until the status says what happened. */
-  const [uncertain, setUncertain] = useState<SocialPlatform[]>([]);
+  const [uncertain, setUncertain] = useState<Uncertain>({});
   const [statusReady, setStatusReady] = useState(false);
   const [checking, setChecking] = useState(false);
   const [pollRun, setPollRun] = useState(0);
@@ -296,9 +316,10 @@ export function SocialShareModal({ vehicle: v, onClose }: { vehicle: Vehicle; on
   const targets: SocialPlatform[] = platform === "both" ? BOTH : [platform];
   const brand = PLATFORMS.find((x) => x.id === platform)!;
   const overLimit = caption.length > CAPTION_LIMIT;
-  const blocked = (p: SocialPlatform) => uncertain.includes(p) || isPosted(results[p]) || isPending(results[p]);
+  const unsure = BOTH.filter((p) => uncertain[p]);
+  const blocked = (p: SocialPlatform) => !!uncertain[p] || isPosted(results[p]) || isPending(results[p]);
   const sendable = targets.filter((p) => !blocked(p));
-  const waiting = uncertain.length > 0 || BOTH.some((p) => isPending(results[p]));
+  const waiting = unsure.length > 0 || BOTH.some((p) => isPending(results[p]));
 
   function toggle(slot: PhotoSlot) {
     setSelected((s) => {
@@ -316,12 +337,14 @@ export function SocialShareModal({ vehicle: v, onClose }: { vehicle: Vehicle; on
     async (keepFailed: boolean) => {
       const res = await fetchSocialStatus(v.id);
       if (!res.ok) return false;
-      const incoming = res.results ?? {};
-      setResults((prev) => mergeStatus(prev, incoming, keepFailed));
-      setUncertain((u) => u.filter((p) => !incoming[p]));
+      // Platforms we're unsure about are answered only by their own publish's row; the rest take the newest row.
+      const answered = answerUncertain(uncertain, res.rows ?? []);
+      const incoming = Object.fromEntries(Object.entries(res.results ?? {}).filter(([p]) => !uncertain[p as SocialPlatform]));
+      setResults((prev) => ({ ...mergeStatus(prev, incoming, keepFailed), ...answered }));
+      setUncertain((u) => Object.fromEntries(Object.entries(u).filter(([p]) => !answered[p as SocialPlatform])));
       return true;
     },
-    [v.id],
+    [v.id, uncertain],
   );
 
   // On open: what is already posted or still publishing for this vehicle.
@@ -374,7 +397,7 @@ export function SocialShareModal({ vehicle: v, onClose }: { vehicle: Vehicle; on
     // hold those platforms until the status says what happened.
     if (res.processing || (!res.results && res.action === "check_status")) {
       const unanswered = send.filter((p) => !res.results?.[p]);
-      setUncertain((u) => [...new Set([...u, ...unanswered])]);
+      setUncertain((u) => ({ ...u, ...Object.fromEntries(unanswered.map((p) => [p, res.requestId ?? ""])) }));
       setPollExpired(false);
       setPollRun((n) => n + 1);
       return;
@@ -558,13 +581,13 @@ export function SocialShareModal({ vehicle: v, onClose }: { vehicle: Vehicle; on
 
         <div aria-live="polite" className="space-y-2.5">
           {busy && <PublishingLoader colors={brand.colors} />}
-          {uncertain.length > 0 && (
+          {unsure.length > 0 && (
             <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-gradient-to-br from-warn/10 to-transparent p-3.5 text-sm shadow-lg backdrop-blur-md" style={{ animation: "tw-rise 0.35s ease-out" }}>
               <Clock className="mt-0.5 size-5 shrink-0 text-warn" />
               <div className="min-w-0 flex-1">
                 <p className="break-words font-semibold text-warn">
                   Posting may still be in progress. Check status
-                  <span className="font-normal text-muted"> ({uncertain.map((p) => PLATFORM_LABEL[p]).join(", ")})</span>
+                  <span className="font-normal text-muted"> ({unsure.map((p) => PLATFORM_LABEL[p]).join(", ")})</span>
                 </p>
                 {pollExpired && <p className="mt-0.5 text-xs text-muted">We stopped checking automatically. Check the status before posting again, to avoid a duplicate.</p>}
                 <div className="mt-2.5">
