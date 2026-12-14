@@ -1,5 +1,6 @@
 "use client";
 
+import { useRole } from "@/lib/role-context";
 import { useState } from "react";
 import { CalendarPlus, CalendarRange, ChevronLeft, ChevronRight } from "lucide-react";
 import { BRANCHES } from "@/lib/masters";
@@ -11,6 +12,7 @@ import { BranchSelect, ViewOnlyNote, useEmployees, useToday, useCanManageHr } fr
 import { RosterGrid, ShiftLegend } from "@/components/panels/roster-grid";
 
 export default function RosterPage() {
+  const { inScope } = useRole();
   const manage = useCanManageHr();
   const today = useToday();
   const { run, busy } = useAction();
@@ -56,7 +58,7 @@ export default function RosterPage() {
       <ShiftLegend />
 
       {ready &&
-        BRANCHES.filter((b) => branch === "all" || b.id === branch).map((b) => {
+        BRANCHES.filter((b) => inScope(b.id) && (branch === "all" || b.id === branch)).map((b) => {
           const roster = items.find((r) => r.branchId === b.id && r.weekStart === weekStart);
           const onRoll = employees.filter((e) => e.branchId === b.id && onRollOn(e, weekEnd));
           const inRoster = roster ? [...new Set(roster.shifts.map((s) => s.employeeId))].map((id) => byId.get(id)).filter((e) => e !== undefined) : [];

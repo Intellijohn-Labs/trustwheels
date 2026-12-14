@@ -123,6 +123,7 @@ export const defaultHandoff = (): Handoff => ({ send: true, branchId: "ang", exe
 
 /** "Send to the sales pipeline now" + branch and sales executive. */
 export function SalesHandoffFields({ value, onChange, optional = true }: { value: Handoff; onChange: (h: Handoff) => void; optional?: boolean }) {
+  const { inScope } = useRole();
   return (
     <div className="rounded-2xl border border-ok/30 bg-ok-soft/60 p-3.5">
       {optional ? (
@@ -137,7 +138,7 @@ export function SalesHandoffFields({ value, onChange, optional = true }: { value
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field label="Branch" htmlFor="handoff-branch">
             <select id="handoff-branch" value={value.branchId} onChange={(e) => onChange({ ...value, branchId: e.target.value })} className={inputClass()}>
-              {BRANCHES.map((b) => (
+              {BRANCHES.filter((b) => inScope(b.id)).map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>

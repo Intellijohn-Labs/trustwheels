@@ -1,5 +1,6 @@
 "use client";
 
+import { useRole } from "@/lib/role-context";
 import { useMemo, useState } from "react";
 import { Download, FileSpreadsheet, Info } from "lucide-react";
 import { branchName } from "@/lib/masters";
@@ -20,6 +21,7 @@ function recentMonths(today: string, count = 6) {
 }
 
 export default function PayrollPage() {
+  const { inScope } = useRole();
   const today = useToday();
   const toast = useToast();
   const [picked, setPicked] = useState<string>();
@@ -32,8 +34,8 @@ export default function PayrollPage() {
   const { vehicles } = useScopedVehicles();
 
   const rows = useMemo(
-    () => payrollInput(month, { employees, attendance: records, leaves, vehicles }, today).filter((r) => branch === "all" || r.employee.branchId === branch),
-    [month, employees, records, leaves, vehicles, today, branch],
+    () => payrollInput(month, { employees, attendance: records, leaves, vehicles }, today).filter((r) => inScope(r.employee.branchId) && (branch === "all" || r.employee.branchId === branch)),
+    [month, employees, records, leaves, vehicles, today, branch, inScope],
   );
   const totalIncentive = rows.reduce((s, r) => s + r.incentiveRupees, 0);
 

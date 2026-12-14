@@ -26,7 +26,7 @@ type StatusFilter = EmployeeStatus | "all";
  * sign-in permissions, all keyed off the same `rbacRole` field edited below.
  */
 export default function EmployeeAccessPage() {
-  const { can } = useRole();
+  const { can, inScope } = useRole();
   const manage = can("staff.manage");
   const { employees, ready } = useEmployees();
   const [query, setQuery] = useState("");
@@ -37,7 +37,7 @@ export default function EmployeeAccessPage() {
   const label = (e: Employee) => `${e.name} · ${e.role}`;
 
   const q = query.trim().toLowerCase();
-  const inBranch = employees.filter((e) => branch === "all" || e.branchId === branch);
+  const inBranch = employees.filter((e) => inScope(e.branchId) && (branch === "all" || e.branchId === branch));
   const rows = inBranch
     .filter((e) => status === "all" || e.status === status)
     .filter((e) => !q || [e.name, e.role, e.phone, e.email, e.id].some((f) => f.toLowerCase().includes(q)))

@@ -6,7 +6,8 @@ import { ArrowUpDown, CheckCircle2, Plus, Search, SlidersHorizontal, TriangleAle
 import { useNow } from "@/lib/use-now";
 import { currentBranchId, inRecon, inTransit } from "@/lib/workflow";
 import { VehicleRow } from "@/components/vehicle-row";
-import { deleteVehicle, deleteVehicles, useVehicles } from "@/lib/stock-store";
+import { deleteVehicle, deleteVehicles } from "@/lib/stock-store";
+import { useScopedVehicles } from "@/lib/scoped";
 import { collapseThenRun } from "@/lib/exit-animation";
 import { BRANCHES } from "@/lib/masters";
 import { useRole } from "@/lib/role-context";
@@ -144,11 +145,12 @@ function SendToReconButton({ vehicle: v }: { vehicle: Vehicle }) {
 }
 
 export default function StockPage() {
-  // Stock is visible company-wide by default: everyone who can open this page sees all
-  // branches' vehicles until they narrow it down with the branch filter below.
-  const { vehicles, ready } = useVehicles();
+  // Only the branch(es) assigned on the signed-in employee's profile; group-wide roles see all.
+  const { vehicles, ready } = useScopedVehicles();
   const now = useNow();
-  const { can } = useRole();
+  const { can, roleDef, inScope } = useRole();
+  const scopedBranches = BRANCHES.filter((b) => inScope(b.id));
+  const lockedBranch = roleDef.scope !== "all" && scopedBranches.length === 1 ? scopedBranches[0].id : null;
   const [panel, setPanel] = useState<PanelId>("all");
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<GroupId>("all");
@@ -248,9 +250,9 @@ export default function StockPage() {
         <div className="grid grid-cols-2 gap-3 md:flex">
           <div className="relative md:w-48">
             <SlidersHorizontal className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
-            <select value={branch} onChange={(e) => setBranch(e.target.value)} className={cn(inputClass(), "pl-10")} aria-label="Branch">
-              <option value="all">All branches</option>
-              {BRANCHES.map((b) => (
+            <select value={lockedBranch ?? branch} onChange={(e) => setBranch(e.target.value)} disabled={!!lockedBranch} className={cn(inputClass(), "pl-10")} aria-label="Branch">
+              {!lockedBranch && <option value="all">{roleDef.scope === "all" ? "All branches" : "All my branches"}</option>}
+              {scopedBranches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>

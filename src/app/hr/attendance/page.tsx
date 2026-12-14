@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { CalendarCheck, ChevronLeft, ChevronRight } from "lucide-react";
 import { BRANCHES, branchName } from "@/lib/masters";
+import { useRole } from "@/lib/role-context";
 import { ATTENDANCE_LABEL, addDays, isLate, leaveRequests, monthLabel, payrollInput, type AttendanceStatus, type PayrollRow } from "@/lib/hr";
 import { DataTable } from "@/components/data-table";
 import { Button, PageHeader, Panel, Pill, Segmented, cn, inputClass } from "@/components/ui";
@@ -13,6 +14,7 @@ type View = "day" | "month";
 
 export default function AttendancePage() {
   const manageHr = useCanManageHr();
+  const { inScope } = useRole();
   const today = useToday();
   const [picked, setPicked] = useState<string>();
   const date = picked ?? today;
@@ -22,15 +24,15 @@ export default function AttendancePage() {
   const { employees } = useEmployees();
   const { items: leaves } = leaveRequests.useItems();
 
-  const visible = lines.filter((l) => branch === "all" || l.employee.branchId === branch);
+  const visible = lines.filter((l) => inScope(l.employee.branchId) && (branch === "all" || l.employee.branchId === branch));
   const tally = (s: AttendanceStatus) => visible.filter((l) => l.record?.status === s).length;
   const late = visible.filter((l) => l.record && isLate(l.record)).length;
   const unmarked = visible.filter((l) => !l.record).length;
 
   const month = date.slice(0, 7);
   const summary = useMemo(
-    () => payrollInput(month, { employees, attendance: records, leaves, vehicles: [] }, today).filter((r) => branch === "all" || r.employee.branchId === branch),
-    [month, employees, records, leaves, today, branch],
+    () => payrollInput(month, { employees, attendance: records, leaves, vehicles: [] }, today).filter((r) => inScope(r.employee.branchId) && (branch === "all" || r.employee.branchId === branch)),
+    [month, employees, records, leaves, today, branch, inScope],
   );
 
   return (
@@ -93,7 +95,7 @@ export default function AttendancePage() {
             <Pill>Not marked {unmarked}</Pill>
           </div>
           {ready &&
-            BRANCHES.filter((b) => branch === "all" || b.id === branch).map((b) => {
+            BRANCHES.filter((b) => inScope(b.id) && (branch === "all" || b.id === branch)).map((b) => {
               const branchLines = visible.filter((l) => l.employee.branchId === b.id);
               if (branch === "all" && branchLines.length === 0) return null;
               const inCount = branchLines.filter((l) => l.record?.status === "present" || l.record?.status === "half_day").length;

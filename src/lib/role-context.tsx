@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { DEMO_USERS, ROLES, ROLE_ORDER, effectivePermissions, resolvePanels, type Permission, type Role, type RouteDef } from "./rbac";
-import { DEFAULT_ROLE, currentRole, getSessionEmployee, sessionInScope, setRole, setSessionEmployee, subscribeRole } from "./session";
+import { DEFAULT_ROLE, currentRole, getSessionEmployee, sessionInScope, sessionScope, setRole, setSessionEmployee, subscribeRole } from "./session";
 import { hydrateRoleNames, setRoleNames, useRoleNames } from "./user-names";
 import { employees } from "./hr";
 import { hydrateBranchNames, useBranchNames } from "./branch-names";
@@ -67,7 +67,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       user: me && me.rbacRole === role
         ? { ...DEMO_USERS[role], id: me.id, name: me.name, base: me.branchId }
         : { ...DEMO_USERS[role], name: nameOf(role) },
-      roleDef: ROLES[role],
+      roleDef: { ...ROLES[role], scope: sessionScope(role) },
       setRole,
       can: (p) => permissions.includes(p),
       inScope: (b) => sessionInScope(role, b),

@@ -159,10 +159,14 @@ export function EmployeeCell({ employee, onOpen }: { employee?: Employee; onOpen
 }
 
 export function BranchSelect({ value, onChange, id, allLabel = "All branches" }: { value: string; onChange: (v: string) => void; id?: string; allLabel?: string | null }) {
+  const { roleDef, inScope } = useRole();
+  const branches = BRANCHES.filter((b) => inScope(b.id));
+  // One assigned branch: lock to it and drop "All branches". Several: "All" means all of mine.
+  const locked = roleDef.scope !== "all" && branches.length === 1 ? branches[0].id : null;
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Branch" className={inputClass()}>
-      {allLabel !== null && <option value="all">{allLabel}</option>}
-      {BRANCHES.map((b) => (
+    <select id={id} value={locked ?? value} onChange={(e) => onChange(e.target.value)} disabled={!!locked} aria-label="Branch" className={inputClass()}>
+      {allLabel !== null && !locked && <option value="all">{roleDef.scope === "all" ? allLabel : "All my branches"}</option>}
+      {branches.map((b) => (
         <option key={b.id} value={b.id}>
           {b.name}
         </option>

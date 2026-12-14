@@ -197,6 +197,22 @@ export function inScope(role: Role, branchId: string) {
   return scope === "all" || scope.includes(branchId);
 }
 
+/** Every branch id (kept in step with masters.ts DEFAULT_BRANCHES); an employee assigned all of them has group-wide access. */
+export const ALL_BRANCH_IDS = ["b1", "b2", "b3", "b4", "b5", "ang"] as const;
+
+/**
+ * The branches a signed-in employee may see. The branches selected on their employee profile win
+ * over the role's static default, for every role. Only the Managing Partner, or anyone assigned
+ * every branch, is group-wide. With no assignment on record, fall back to the role's own scope.
+ */
+export function effectiveScope(role: Role, assigned?: readonly string[]): "all" | string[] {
+  if (role === "managing_partner") return "all";
+  const own = assigned?.filter(Boolean) ?? [];
+  if (own.length === 0) return ROLES[role].scope;
+  if (ALL_BRANCH_IDS.every((id) => own.includes(id))) return "all";
+  return [...new Set(own)];
+}
+
 /*
  * Per-employee panel access (Employees & Access). One entry per sidebar panel; each maps to the
  * one permission that gates it, so withholding that permission is enough to hide the panel from

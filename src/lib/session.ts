@@ -1,4 +1,4 @@
-import { DEMO_USERS, ROLES, can, inScope, type Permission, type Role } from "./rbac";
+import { DEMO_USERS, ROLES, can, effectiveScope, type Permission, type Role } from "./rbac";
 import { roleName } from "./user-names";
 
 /*
@@ -104,17 +104,16 @@ export function setSessionEmployee(e: { id: string; email: string; name: string;
   listeners.forEach((l) => l());
 }
 
-/** Roles that belong to specific branches: several people hold them, each pinned to their own branch. */
-const BRANCH_BOUND: readonly Role[] = ["branch_manager", "branch_accountant"];
-
-/** Branches the signed-in user may see: their own assigned branch(es) for branch-bound roles, else the role's scope. */
-export function sessionInScope(role: Role, branchId: string) {
+/** Branches the signed-in user may see: the ones selected on their employee profile (see effectiveScope). */
+export function sessionScope(role: Role): "all" | string[] {
   const me = getSessionEmployee();
-  if (me && me.rbacRole === role && BRANCH_BOUND.includes(role)) {
-    const own = me.branchIds?.length ? me.branchIds : [me.branchId];
-    return own.includes(branchId);
-  }
-  return inScope(role, branchId);
+  if (me && me.rbacRole === role) return effectiveScope(role, me.branchIds?.length ? me.branchIds : [me.branchId]);
+  return ROLES[role].scope;
+}
+
+export function sessionInScope(role: Role, branchId: string) {
+  const scope = sessionScope(role);
+  return scope === "all" || scope.includes(branchId);
 }
 
 export function subscribeRole(listener: () => void) {

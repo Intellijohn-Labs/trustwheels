@@ -17,7 +17,7 @@ type StatusFilter = EmployeeStatus | "all";
 
 export default function EmployeesPage() {
   const manage = useCanManageHr();
-  const { can } = useRole();
+  const { can, inScope } = useRole();
   const canDelete = can("hr.delete");
   const { employees, byId, ready } = useEmployees();
   const [query, setQuery] = useState("");
@@ -28,7 +28,7 @@ export default function EmployeesPage() {
   const label = (e: Employee) => `${e.name} · ${e.role}`;
 
   const q = query.trim().toLowerCase();
-  const inBranch = employees.filter((e) => branch === "all" || e.branchId === branch);
+  const inBranch = employees.filter((e) => inScope(e.branchId) && (branch === "all" || e.branchId === branch));
   const rows = inBranch
     .filter((e) => status === "all" || e.status === status)
     .filter((e) => !q || [e.name, e.role, e.phone, e.email, e.id].some((f) => f.toLowerCase().includes(q)))
