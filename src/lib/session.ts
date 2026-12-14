@@ -23,6 +23,13 @@ export function getRole(): Role | null {
 
 export function setRole(role: Role) {
   try {
+    // A different role than the stored profile's means that profile is stale - never mix them.
+    const prof = localStorage.getItem("tw-employee-profile");
+    if (prof && (JSON.parse(prof) as { rbacRole?: Role }).rbacRole !== role) {
+      localStorage.removeItem("tw-employee-profile");
+      localStorage.removeItem("tw-employee-id");
+      localStorage.removeItem("tw-employee-name");
+    }
     localStorage.setItem(KEY, role);
   } catch {
     // storage blocked: role still changes for this page view below
@@ -56,6 +63,60 @@ export function clearSession() {
   listeners.forEach((l) => l());
 }
 
+/*
+ * The exact employee record behind the signed-in account. Roles such as Branch Manager and Branch
+ * Accountant are held by several people (one per branch), so a role alone can never identify the
+ * user - the session keeps the employee's own id/email/name/role/branch, resolved by login email.
+ */
+export interface SessionEmployee {
+  id: string;
+  email: string;
+  name: string;
+  rbacRole: Role;
+  branchId: string;
+  branchIds?: string[];
+}
+
+const PROFILE_KEY = "tw-employee-profile";
+
+export function getSessionEmployee(): SessionEmployee | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as SessionEmployee;
+    return p && p.id && p.rbacRole && p.rbacRole in ROLES ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSessionEmployee(e: { id: string; email: string; name: string; rbacRole?: Role; branchId: string; branchIds?: string[] }) {
+  if (!e.rbacRole) return;
+  const profile: SessionEmployee = { id: e.id, email: e.email.trim().toLowerCase(), name: e.name, rbacRole: e.rbacRole, branchId: e.branchId, branchIds: e.branchIds };
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    localStorage.setItem("tw-employee-id", profile.id);
+    localStorage.setItem("tw-employee-name", profile.name);
+  } catch {
+    // storage blocked
+  }
+  listeners.forEach((l) => l());
+}
+
+/** Roles that belong to specific branches: several people hold them, each pinned to their own branch. */
+const BRANCH_BOUND: readonly Role[] = ["branch_manager", "branch_accountant"];
+
+/** Branches the signed-in user may see: their own assigned branch(es) for branch-bound roles, else the role's scope. */
+export function sessionInScope(role: Role, branchId: string) {
+  const me = getSessionEmployee();
+  if (me && me.rbacRole === role && BRANCH_BOUND.includes(role)) {
+    const own = me.branchIds?.length ? me.branchIds : [me.branchId];
+    return own.includes(branchId);
+  }
+  return inScope(role, branchId);
+}
+
 export function subscribeRole(listener: () => void) {
   listeners.add(listener);
   const onStorage = (e: StorageEvent) => e.key === KEY && listener();
@@ -72,16 +133,9 @@ export function getActor() {
 
   try {
     if (typeof window !== "undefined") {
-      const rawEmployee = localStorage.getItem("tw-employee-profile");
-      if (rawEmployee) {
-        const emp = JSON.parse(rawEmployee);
-        return {
-          ...demo,
-          id: emp.id || localStorage.getItem("tw-employee-id") || demo.id,
-          name: emp.name || localStorage.getItem("tw-employee-name") || demo.name,
-          base: emp.branchId || emp.base || demo.base,
-          role: emp.rbacRole || role,
-        };
+      const emp = getSessionEmployee();
+      if (emp && emp.rbacRole === role) {
+        return { ...demo, id: emp.id, name: emp.name, base: emp.branchId || demo.base, role: emp.rbacRole };
       }
       const storedName = localStorage.getItem("tw-employee-name");
       const storedId = localStorage.getItem("tw-employee-id");
@@ -107,5 +161,5 @@ export function assertCan(permission: Permission) {
 }
 
 export function assertScope(branchId: string) {
-  if (!inScope(currentRole(), branchId)) throw new Error("Not allowed: this branch is outside your scope");
+  if (!sessionInScope(currentRole(), branchId)) throw new Error("Not allowed: this branch is outside your scope");
 }

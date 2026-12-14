@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { DEMO_USERS, ROLES, ROLE_ORDER, effectivePermissions, inScope, resolvePanels, type Permission, type Role, type RouteDef } from "./rbac";
-import { DEFAULT_ROLE, currentRole, setRole, subscribeRole } from "./session";
+import { DEMO_USERS, ROLES, ROLE_ORDER, effectivePermissions, resolvePanels, type Permission, type Role, type RouteDef } from "./rbac";
+import { DEFAULT_ROLE, currentRole, getSessionEmployee, sessionInScope, setRole, setSessionEmployee, subscribeRole } from "./session";
 import { hydrateRoleNames, setRoleNames, useRoleNames } from "./user-names";
 import { employees } from "./hr";
 import { hydrateBranchNames, useBranchNames } from "./branch-names";
@@ -45,24 +45,38 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   // Access - apply those (grant a module the role lacks, or withhold one it has) before
   // exposing can()/canOpenRoute(), so the sidebar and every route guard see the same picture.
   const { items: staff } = employees.useItems();
-  const holder = staff.find((e) => e.rbacRole === role && e.status !== "exited");
+  // The signed-in person's own record (by employee id, else login email) - never "first holder of this role".
+  const sessionVersion = useSyncExternalStore(subscribeRole, () => localStorage.getItem("tw-employee-profile") ?? "", () => "");
+  const me = useMemo(() => getSessionEmployee(), [sessionVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const holder = me
+    ? staff.find((e) => e.id === me.id && e.status !== "exited") ?? staff.find((e) => e.status !== "exited" && e.email.trim().toLowerCase() === me.email)
+    : undefined;
+  // Keep the cached profile (name/branch/role) in step with the live employee record.
+  useEffect(() => {
+    if (!me || !holder || !holder.rbacRole) return;
+    if (holder.id !== me.id || holder.name !== me.name || holder.branchId !== me.branchId || holder.rbacRole !== me.rbacRole || JSON.stringify(holder.branchIds) !== JSON.stringify(me.branchIds)) {
+      setSessionEmployee(holder);
+    }
+  }, [holder, me]);
   const panelAccess = holder?.panelAccess;
   const legacyPanels = holder?.allowedPanels;
   const permissions = useMemo(() => effectivePermissions(role, resolvePanels(role, panelAccess, legacyPanels)), [role, panelAccess, legacyPanels]);
   const value = useMemo<RoleContextValue>(
     () => ({
       role,
-      user: { ...DEMO_USERS[role], name: nameOf(role) },
+      user: me && me.rbacRole === role
+        ? { ...DEMO_USERS[role], id: me.id, name: me.name, base: me.branchId }
+        : { ...DEMO_USERS[role], name: nameOf(role) },
       roleDef: ROLES[role],
       setRole,
       can: (p) => permissions.includes(p),
-      inScope: (b) => inScope(role, b),
+      inScope: (b) => sessionInScope(role, b),
       canOpenRoute: (route) => route.anyOf.length === 0 || route.anyOf.some((p) => permissions.includes(p)),
       nameOf,
     }),
     // allNames / branchNames change on a rename, so every screen using the context refreshes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [role, allNames, branchNames, permissions],
+    [role, allNames, branchNames, permissions, me],
   );
   return (
     <RoleContext.Provider value={value}>

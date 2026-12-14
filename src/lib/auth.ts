@@ -2,7 +2,7 @@
 
 import { supabase } from "./supabase";
 import { employees, type Employee } from "./hr";
-import { setRole, clearSession } from "./session";
+import { setRole, clearSession, setSessionEmployee } from "./session";
 import type { Role } from "./rbac";
 
 /*
@@ -26,8 +26,10 @@ export function authConfigured() {
 export async function resolveEmployeeForEmail(email: string): Promise<ResolvedAccount | null> {
   const clean = email.trim().toLowerCase();
   const all = await employees.all();
-  const match = all.find((e) => e.status === "active" && e.rbacRole && e.email.trim().toLowerCase() === clean);
-  return match?.rbacRole ? { employee: match, role: match.rbacRole } : null;
+  const matches = all.filter((e) => e.status === "active" && e.rbacRole && e.email.trim().toLowerCase() === clean);
+  if (matches.length !== 1) return null; // none, or ambiguous (duplicate email): refuse rather than guess
+  const match = matches[0];
+  return match.rbacRole ? { employee: match, role: match.rbacRole } : null;
 }
 
 export async function signInWithPassword(email: string, password: string): Promise<ResolvedAccount> {
@@ -42,21 +44,23 @@ export async function signInWithPassword(email: string, password: string): Promi
       throw new Error(data.error || "Login failed");
     }
     const resolved = data.resolved;
+    clearSession();
     setRole(resolved.role);
-    try {
-      localStorage.setItem("tw-employee-id", resolved.employee.id);
-      localStorage.setItem("tw-employee-name", resolved.employee.name);
-    } catch {}
+    setSessionEmployee(resolved.employee);
     return resolved;
   }
+  clearSession(); // drop any previous user's cached role/profile before this sign-in
   const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
   if (error) throw new Error(error.message);
-  const resolved = await resolveEmployeeForEmail(data.user.email ?? email);
+  // Strictly the authenticated account's own email - never fall back to the typed value or a role.
+  const resolved = data.user.email ? await resolveEmployeeForEmail(data.user.email) : null;
   if (!resolved) {
     await supabase.auth.signOut();
+    clearSession();
     throw new Error("This account isn't linked to an active employee with a system login role. Contact your Managing Partner.");
   }
   setRole(resolved.role);
+  setSessionEmployee(resolved.employee);
   return resolved;
 }
 
@@ -88,6 +92,7 @@ export async function signUpWithPassword(email: string, password: string): Promi
   if (error) throw new Error(error.message);
   if (data.session) {
     setRole(resolved.role);
+    setSessionEmployee(resolved.employee);
     return { resolved, needsEmailConfirmation: false };
   }
   return { resolved, needsEmailConfirmation: true };
